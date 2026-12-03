@@ -1,0 +1,64 @@
+# Pilot acceptance test (test-only). Runs ONE scenario: tests/pilot_features/210_manual.feature
+# Branch pilot-manual-210: generated step definitions, manual arm (phase4_manual)
+name: Pilot acceptance
+
+on:
+  push:
+    branches: ['pilot-**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    name: Run target scenario
+    runs-on: ubuntu-latest
+    env:
+      PILOT_FEATURE: tests/pilot_features/210_manual.feature
+    services:
+      postgres:
+        image: postgres:18
+        # Same values as .env.example (used locally)
+        env:
+          POSTGRES_DB: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_USER: admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        env:
+          HUSKY: "0"
+      - name: Create .env from .env.example
+        run: cp .env.example .env
+      - name: Migrate DB
+        run: |
+          set -a; . ./.env; set +a
+          npx dbmate -e DBMATE_DATABASE_URL --no-dump-schema --wait up
+      - name: Run target scenario
+        run: |
+          set -a; . ./.env; set +a
+          export NODE_ENV=test LOG_LEVEL=error FASTIFY_AUTOLOAD_TYPESCRIPT=1
+          npx cucumber-js --config cucumber.pilot.mjs --exit --format progress --format json:reports/pilot-cucumber.json "$PILOT_FEATURE"
+      - name: Upload cucumber report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pilot-report
+          path: reports/
